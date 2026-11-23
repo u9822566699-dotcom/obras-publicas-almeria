@@ -1196,7 +1196,7 @@
             <div class="section-title" style="margin:0;">📋 Historial de incidencias</div>
             <button type="button" class="btn-panel-nav btn-panel-refresh" onclick="cargarHistorialEntidad()">🔄 Actualizar</button>
         </div>
-        <div style="font-size:12px; color:#6c757d; margin-bottom:10px;">Registro de las últimas incidencias de esta entidad, ordenadas de la más reciente a la más antigua.</div>
+        <div style="font-size:12px; color:#6c757d; margin-bottom:10px;">Historial completo del centro seleccionado, con todas sus incidencias ordenadas de la más reciente a la más antigua.</div>
         <div id="historial-entidad-contenido" style="overflow-x:auto;">
             <div style="text-align:center; padding:16px; color:#777;">Cargando historial...</div>
         </div>
@@ -1350,7 +1350,7 @@
 
         <div id="grupo-centro-autorizado" class="form-group" style="display:none;">
             <label for="centro-select-autorizado"><span id="label-centro-autorizado">Centro o colegio *</span></label>
-            <select id="centro-select-autorizado" onchange="actualizarCentro(); if (sesionEntidad && (sesionEntidad.esPerfilAutorizadoMunicipal || esSesionColegiosGeneral())) cargarHistorialEntidad();">
+            <select id="centro-select-autorizado" onchange="actualizarCentro(); if (sesionEntidad && (sesionEntidad.esPerfilAutorizadoMunicipal || esSesionColegiosGeneral() || esSesionAsociacionesGeneral())) cargarHistorialEntidad();">
                 <option value="">Seleccione primero el tipo de entidad...</option>
             </select>
         </div>
@@ -1685,7 +1685,11 @@
 
             sesionEntidad = respuesta;
             const panelHistorialEntidad = document.getElementById('historial-entidad-panel');
-            if (panelHistorialEntidad) panelHistorialEntidad.style.display = (respuesta.rol === 'ENTIDAD' || respuesta.esPerfilAutorizadoMunicipal || respuesta.esPerfilColegiosGeneral) ? 'block' : 'none';
+            if (panelHistorialEntidad) panelHistorialEntidad.style.display =
+                (respuesta.rol === 'ENTIDAD' || respuesta.esPerfilAutorizadoMunicipal ||
+                 respuesta.esPerfilColegiosGeneral ||
+                 (respuesta.rol === 'AUTORIZADO' && String(respuesta.tipoEntidad || '').toUpperCase() === 'ASOCIACION'))
+                    ? 'block' : 'none';
 
             if (respuesta.rol === 'AUTORIZADO') {
                 modoAccesoEntidad = 'AUTORIZADO';
@@ -1991,6 +1995,15 @@
         });
     }
 
+    // Perfil autorizado de asociaciones: alcance fijo a todas las asociaciones activas.
+    // No depende de un nombre visible de perfil ni permite escoger otros tipos de centro.
+    function esSesionAsociacionesGeneral() {
+        return !!(sesionEntidad &&
+            String(sesionEntidad.rol || '').toUpperCase() === 'AUTORIZADO' &&
+            String(sesionEntidad.tipoEntidad || '').trim().toUpperCase() === 'ASOCIACION' &&
+            !sesionEntidad.esPerfilAutorizadoMunicipal);
+    }
+
     function aplicarRestriccionesColegiosGeneral(activo) {
         const ocultar = !!activo;
         const btnAsociaciones = document.getElementById('btn-portada-asociaciones');
@@ -2038,6 +2051,7 @@
 
         const esMunicipal = !!(sesionEntidad && sesionEntidad.esPerfilAutorizadoMunicipal);
         const esColegiosGeneral = esSesionColegiosGeneral();
+        const esAsociacionesGeneral = esSesionAsociacionesGeneral();
         aplicarRestriccionesColegiosGeneral(esColegiosGeneral);
         const filtro = document.getElementById('grupo-filtro-autorizado');
         const grupoCentroNormal = document.getElementById('grupo-centro-normal');
@@ -2050,6 +2064,12 @@
             if (grupoCentroNormal) grupoCentroNormal.style.display = 'none';
             if (grupoCentroAut) grupoCentroAut.style.display = 'block';
             if (labelCentro) labelCentro.textContent = 'Colegio para consultar o registrar incidencias *';
+        } else if (esAsociacionesGeneral) {
+            tipoEntidadActual = 'ASOCIACION';
+            if (filtro) filtro.style.display = 'none';
+            if (grupoCentroNormal) grupoCentroNormal.style.display = 'none';
+            if (grupoCentroAut) grupoCentroAut.style.display = 'block';
+            if (labelCentro) labelCentro.textContent = 'Asociación para consultar o registrar incidencias *';
         } else if (esMunicipal) {
             tipoEntidadActual = 'MUNICIPAL';
             if (filtro) filtro.style.display = 'none';
@@ -2073,20 +2093,25 @@
             : '';
         document.getElementById('entidad-session-name').textContent = esColegiosGeneral
             ? 'Origen: COLEGIOS_general — selección de cualquier colegio'
-            : 'PERFIL AUTORIZADO — ' + (sesionEntidad.perfil || sesionEntidad.nombreUsuario || sesionEntidad.usuario || 'Usuario autorizado') + areaTexto;
+            : (esAsociacionesGeneral
+                ? 'Origen: AV_asociaciones — selección exclusiva de asociaciones'
+                : 'PERFIL AUTORIZADO — ' + (sesionEntidad.perfil || sesionEntidad.nombreUsuario || sesionEntidad.usuario || 'Usuario autorizado') + areaTexto);
         document.getElementById('vista-formulario').style.display = 'block';
         const panelHistorialColegios = document.getElementById('historial-entidad-panel');
-        if (panelHistorialColegios) panelHistorialColegios.style.display = (esMunicipal || esColegiosGeneral) ? 'block' : panelHistorialColegios.style.display;
+        if (panelHistorialColegios) panelHistorialColegios.style.display =
+            (esMunicipal || esColegiosGeneral || esAsociacionesGeneral) ? 'block' : panelHistorialColegios.style.display;
         window.scrollTo(0, 0);
 
-        if (esMunicipal || esColegiosGeneral) {
+        if (esMunicipal || esColegiosGeneral || esAsociacionesGeneral) {
             actualizarSelectorAutorizado().then(() => {
                 const select = document.getElementById('centro-select-autorizado');
                 if (select) {
                     select.value = '';
                     document.getElementById('historial-entidad-contenido').innerHTML = esColegiosGeneral
                         ? '<div style="text-align:center; padding:18px; color:#777;">Seleccione un colegio para consultar su historial.</div>'
-                        : '<div style="text-align:center; padding:18px; color:#777;">Seleccione un edificio para consultar su historial.</div>';
+                        : (esAsociacionesGeneral
+                            ? '<div style="text-align:center; padding:18px; color:#777;">Seleccione una asociación para consultar su historial.</div>'
+                            : '<div style="text-align:center; padding:18px; color:#777;">Seleccione un edificio para consultar su historial.</div>');
                 }
             });
         }
@@ -2097,17 +2122,25 @@
             aplicarRestriccionesColegiosGeneral(true);
             tipoEntidadActual = 'COLEGIO';
         }
+        if (esSesionAsociacionesGeneral()) {
+            tipoEntidadActual = 'ASOCIACION';
+        }
         const tipo = esSesionColegiosGeneral()
             ? 'COLEGIO'
-            : (sesionEntidad && sesionEntidad.esPerfilAutorizadoMunicipal
-                ? 'MUNICIPAL'
-                : document.getElementById('filtro-tipo-autorizado').value);
+            : (esSesionAsociacionesGeneral()
+                ? 'ASOCIACION'
+                : (sesionEntidad && sesionEntidad.esPerfilAutorizadoMunicipal
+                    ? 'MUNICIPAL'
+                    : document.getElementById('filtro-tipo-autorizado').value));
         const select = document.getElementById('centro-select-autorizado');
         const label = document.getElementById('label-centro-autorizado');
         if (!select) return;
 
         tipoEntidadActual = tipo;
-        select.innerHTML = '<option value="">Seleccione el colegio o entidad...</option>';
+        select.innerHTML = '<option value="">' +
+            (tipo === 'ASOCIACION' ? 'Seleccione una asociación...' :
+             tipo === 'MUNICIPAL' ? 'Seleccione un edificio municipal...' : 'Seleccione un colegio...') +
+            '</option>';
 
         let nombres = [];
         if (tipo === 'MUNICIPAL' && sesionEntidad && sesionEntidad.esPerfilAutorizadoMunicipal) {
@@ -2256,6 +2289,17 @@
             if (respuesta.status !== 'SUCCESS') {
                 errorDiv.textContent = '⚠️ ' + (respuesta.message || 'Usuario o contraseña incorrectos.');
                 errorDiv.style.display = 'block';
+                return;
+            }
+
+            // Los perfiles AUTORIZADO también pueden iniciar sesión desde
+            // el acceso general. Se derivan al flujo de entidades/autorizados,
+            // que prepara sesionEntidad y aplica las restricciones por tipo.
+            if (String(respuesta.rol || '').toUpperCase() === 'AUTORIZADO') {
+                mostrarLoginAutorizado();
+                document.getElementById('usuario-entidad').value = userRaw;
+                document.getElementById('password-entidad').value = pass;
+                await procesarLoginEntidad({ preventDefault: function () {} });
                 return;
             }
 
@@ -2930,15 +2974,18 @@
         if (!contenedor || !sesionEntidad) return;
         const esMunicipalAutorizado = sesionEntidad.rol === 'AUTORIZADO' && sesionEntidad.esPerfilAutorizadoMunicipal;
         const esColegiosGeneral = sesionEntidad.rol === 'AUTORIZADO' && esSesionColegiosGeneral();
-        if (sesionEntidad.rol !== 'ENTIDAD' && !esMunicipalAutorizado && !esColegiosGeneral) return;
+        const esAsociacionesGeneral = sesionEntidad.rol === 'AUTORIZADO' && esSesionAsociacionesGeneral();
+        if (sesionEntidad.rol !== 'ENTIDAD' && !esMunicipalAutorizado && !esColegiosGeneral && !esAsociacionesGeneral) return;
 
-        const entidadHistorial = (esMunicipalAutorizado || esColegiosGeneral)
+        const entidadHistorial = (esMunicipalAutorizado || esColegiosGeneral || esAsociacionesGeneral)
             ? (document.getElementById('centro-select-autorizado')?.value || '')
             : '';
-        if ((esMunicipalAutorizado || esColegiosGeneral) && !entidadHistorial) {
+        if ((esMunicipalAutorizado || esColegiosGeneral || esAsociacionesGeneral) && !entidadHistorial) {
             contenedor.innerHTML = esColegiosGeneral
                 ? '<div style="text-align:center; padding:18px; color:#777;">Seleccione un colegio para consultar su historial.</div>'
-                : '<div style="text-align:center; padding:18px; color:#777;">Seleccione un edificio para consultar su historial.</div>';
+                : (esAsociacionesGeneral
+                    ? '<div style="text-align:center; padding:18px; color:#777;">Seleccione una asociación para consultar su historial.</div>'
+                    : '<div style="text-align:center; padding:18px; color:#777;">Seleccione un edificio para consultar su historial.</div>');
             return;
         }
 
@@ -2955,8 +3002,10 @@
                 contenedor.innerHTML = '<div style="text-align:center; padding:18px; color:#777;">No hay incidencias registradas todavía.</div>';
                 return;
             }
-            let html = '<table class="tabla-incidencias" style="min-width:980px;"><thead><tr><th>Referencia</th><th>Fecha</th><th>Oficio</th><th>Trabajo</th><th>Prioridad</th><th>Estado</th><th>Finalización</th><th>Justificación de cierre</th><th>Motivo del rechazo</th></tr></thead><tbody>';
-            datos.slice(0, 20).forEach(function(inc) {
+            const nombreCentroHistorial = entidadHistorial || respuesta.entidad || 'Centro seleccionado';
+            let html = '<div style="font-size:13px;font-weight:600;margin:0 0 8px 0;">' + escaparHtml(nombreCentroHistorial) + ' — ' + datos.length + ' incidencia(s)</div>' +
+                '<table class="tabla-incidencias" style="min-width:980px;"><thead><tr><th>Referencia</th><th>Fecha</th><th>Oficio</th><th>Trabajo</th><th>Prioridad</th><th>Estado</th><th>Finalización</th><th>Justificación de cierre</th><th>Motivo del rechazo</th></tr></thead><tbody>';
+            datos.forEach(function(inc) {
                 const estado = String(inc.estado || '');
                 let color = '#6c757d';
                 if (estado.indexOf('Aceptada') === 0) color = '#198754';
