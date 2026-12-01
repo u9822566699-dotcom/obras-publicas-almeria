@@ -2952,16 +2952,43 @@
             if (respuesta.status !== 'SUCCESS') throw new Error(respuesta.message || 'No se pudo obtener el historial.');
             const datos = Array.isArray(respuesta.data) ? respuesta.data : [];
             if (!datos.length) {
-                contenedor.innerHTML = '<div style="text-align:center; padding:18px; color:#777;">No hay incidencias registradas todavía.</div>';
+                contenedor.innerHTML = '<div style="text-align:center; padding:18px; color:#777;">No hay incidencias registradas en los últimos 12 meses.</div>';
                 return;
             }
-            let html = '<table class="tabla-incidencias" style="min-width:980px;"><thead><tr><th>Referencia</th><th>Fecha</th><th>Oficio</th><th>Trabajo</th><th>Prioridad</th><th>Estado</th><th>Finalización</th><th>Justificación de cierre</th><th>Motivo del rechazo</th></tr></thead><tbody>';
-            datos.slice(0, 20).forEach(function(inc) {
+
+            // Criterios idénticos a los KPI del panel de técnicos.
+            // En ese panel, "Inicio" forma parte del contador de pendientes;
+            // las finalizadas incluyen Completada, Cerrada y Finalizada.
+            // El contador de rechazadas corresponde a "Rechazada por técnico".
+            const estadoNorm = inc => String(inc.estado || '').trim().toLocaleLowerCase('es');
+            const pendientes = new Set(['pendiente','aceptada por la empresa','inicio','pendiente de revisión técnica','pendiente de visita técnica']);
+            const finalizadas = new Set(['completada','cerrada','finalizada']);
+            const conteo = {
+                total: datos.length,
+                pendientes: datos.filter(i => pendientes.has(estadoNorm(i))).length,
+                finalizadas: datos.filter(i => finalizadas.has(estadoNorm(i))).length,
+                rechazadas: datos.filter(i => estadoNorm(i) === 'rechazada por técnico').length
+            };
+            const tarjeta = (valor, titulo, color, fondo) =>
+                '<div style="background:'+fondo+';border:1px solid '+color+'22;border-radius:9px;padding:13px 15px;min-width:0;">' +
+                '<div style="font-size:25px;font-weight:750;color:'+color+';line-height:1.15;">'+valor+'</div>' +
+                '<div style="font-size:12px;font-weight:650;color:#495057;margin-top:5px;">'+titulo+'</div></div>';
+            let html = '<div style="margin:0 0 15px;">' +
+                '<div style="font-weight:700;color:#344054;margin-bottom:3px;">Resumen de actividad · últimos 12 meses</div>' +
+                '<div style="font-size:12px;color:#6c757d;margin-bottom:10px;">'+escaparHtml(entidadHistorial || sesionEntidad.entidad || 'Mi centro')+' · '+conteo.total+' incidencias registradas</div>' +
+                '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:9px;">' +
+                tarjeta(conteo.total,'Registradas','#0d6efd','#eef5ff') +
+                tarjeta(conteo.pendientes,'Pendientes','#b78100','#fff8e6') +
+                tarjeta(conteo.finalizadas,'Finalizadas / cerradas','#198754','#edf8f1') +
+                tarjeta(conteo.rechazadas,'Rechazadas (criterio panel técnico)','#dc3545','#fff1f2') +
+                '</div></div>';
+            html += '<div style="overflow-x:auto;"><table class="tabla-incidencias" style="min-width:980px;"><thead><tr><th>Referencia</th><th>Fecha</th><th>Oficio</th><th>Trabajo</th><th>Prioridad</th><th>Estado</th><th>Finalización</th><th>Justificación de cierre</th><th>Motivo del rechazo</th></tr></thead><tbody>';
+            datos.forEach(function(inc) {
                 const estado = String(inc.estado || '');
                 let color = '#6c757d';
                 if (estado.indexOf('Aceptada') === 0) color = '#198754';
                 else if (estado === 'Inicio') color = '#0d6efd';
-                else if (estado === 'Completada' || estado === 'Cerrada') color = '#198754';
+                else if (estado === 'Completada' || estado === 'Cerrada' || estado === 'Finalizada') color = '#198754';
                 else if (estado.indexOf('Rechazada') === 0) color = '#dc3545';
                 const justificacionCierre = String(inc.justificacionCierre || '').trim();
                 const justificacion = justificacionCierre
@@ -2983,7 +3010,7 @@
                     '<td style="min-width:240px;">' + observacion + '</td>' +
                     '</tr>';
             });
-            html += '</tbody></table>';
+            html += '</tbody></table></div>';
             contenedor.innerHTML = html;
         } catch (err) {
             contenedor.innerHTML = '<div style="padding:14px; background:#fff3cd; border:1px solid #ffe69c; color:#664d03; border-radius:5px;">❌ ' + escaparHtml(err.message || String(err)) + '</div>';
@@ -3202,12 +3229,11 @@
             </div>`;
     }
 
-    function renderizarTablaTecnico(datos, rechazadasCoincidentes = []) {
+    function renderizarTablaTecnico(datos) {
         const tbody = document.getElementById('tabla-tecnico-body');
         tbody.innerHTML = '';
-        rechazadasCoincidentes = Array.isArray(rechazadasCoincidentes) ? rechazadasCoincidentes : [];
 
-        if ((!datos || datos.length === 0) && rechazadasCoincidentes.length === 0) {
+        if (!datos || datos.length === 0) {
             tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#777;">No hay incidencias registradas.</td></tr>';
             return;
         }
@@ -3371,25 +3397,6 @@
             `;
             tbody.appendChild(tr);
         });
-
-        // Resultado de búsqueda para incidencias rechazadas: fila informativa,
-        // sin acciones operativas y sin reincorporarlas al listado de trabajo.
-        if (rechazadasCoincidentes.length) {
-            anadirCabeceraSeccion('⛔ INCIDENCIAS RECHAZADAS ENCONTRADAS', '#fff1f2', '#dc3545');
-            rechazadasCoincidentes.forEach(inc => {
-                const trRechazada = document.createElement('tr');
-                trRechazada.style.background = '#fffafa';
-                trRechazada.innerHTML = `
-                    <td><strong>${escaparHtml(inc.ref || '')}</strong><br><small style="color:#0d6efd;font-weight:bold;">PIN: ${escaparHtml(String(inc.pin || '—'))}</small></td>
-                    <td><strong>${escaparHtml(inc.colegio || 'Centro sin identificar')}</strong><br><small style="color:#666;">${escaparHtml(inc.direccion || '')}</small></td>
-                    <td><strong>${escaparHtml(inc.oficio || '—')}</strong><br><small>${escaparHtml(inc.tipo || '')}</small></td>
-                    <td>${escaparHtml(inc.responsable || '—')}</td>
-                    <td><span class="badge" style="background:#dc3545;color:white;">INCIDENCIA RECHAZADA</span><br><small style="color:#842029;">${escaparHtml(inc.motivoRechazoTecnico || 'No consta el motivo.')}</small></td>
-                    <td>—</td>
-                    <td style="text-align:center;color:#842029;font-weight:700;">⛔ Sin gestión operativa</td>`;
-                tbody.appendChild(trRechazada);
-            });
-        }
     }
 
 
@@ -3542,27 +3549,19 @@
         const estado = document.getElementById('filtro-tecnico-estado').value;
         const texto = document.getElementById('filtro-tecnico-texto').value.toLowerCase().trim();
 
-        const coincideTexto = inc => texto === '' ||
-            String(inc.colegio || '').toLowerCase().includes(texto) ||
-            String(inc.ref || '').toLowerCase().includes(texto) ||
-            (inc.pin && inc.pin.toString().includes(texto)) ||
-            String(inc.responsable || '').toLowerCase().includes(texto);
-
         const filtrados = todasLasIncidenciasTecnico.filter(inc => {
             const cumpleOficio = (oficio === 'TODOS' || inc.oficio === oficio);
             const cumpleEstado = (estado === 'TODOS' || inc.estado === estado);
-            return cumpleOficio && cumpleEstado && coincideTexto(inc);
+            const cumpleTexto = (texto === '' || 
+                                 inc.colegio.toLowerCase().includes(texto) || 
+                                 inc.ref.toLowerCase().includes(texto) ||
+                                 (inc.pin && inc.pin.toString().includes(texto)) ||
+                                 inc.responsable.toLowerCase().includes(texto));
+
+            return cumpleOficio && cumpleEstado && cumpleTexto;
         });
 
-        // Las rechazadas siguen fuera del listado operativo. Solo se incorporan
-        // al resultado cuando el usuario realiza una búsqueda, para localizarlas.
-        const rechazadasFiltradas = texto ? incidenciasRechazadasTecnico.filter(inc => {
-            const cumpleOficio = (oficio === 'TODOS' || inc.oficio === oficio);
-            const cumpleEstado = (estado === 'TODOS' || estado === 'Rechazada por técnico');
-            return cumpleOficio && cumpleEstado && coincideTexto(inc);
-        }) : [];
-
-        renderizarTablaTecnico(filtrados, rechazadasFiltradas);
+        renderizarTablaTecnico(filtrados);
     }
 
     async function cambiarPrioridadTecnico(ref, nuevaPrioridad) {
