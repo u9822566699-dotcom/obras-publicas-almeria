@@ -2037,7 +2037,6 @@
         resetearFormulario();
 
         const esMunicipal = !!(sesionEntidad && sesionEntidad.esPerfilAutorizadoMunicipal);
-        const esAlcaldia = !!(sesionEntidad && sesionEntidad.esPerfilAlcaldia);
         const esColegiosGeneral = esSesionColegiosGeneral();
         aplicarRestriccionesColegiosGeneral(esColegiosGeneral);
         const filtro = document.getElementById('grupo-filtro-autorizado');
@@ -2056,7 +2055,7 @@
             if (filtro) filtro.style.display = 'none';
             if (grupoCentroNormal) grupoCentroNormal.style.display = 'none';
             if (grupoCentroAut) grupoCentroAut.style.display = 'block';
-            if (labelCentro) labelCentro.textContent = esAlcaldia ? 'Edificio municipal asignado' : 'Edificio o dependencia municipal *';
+            if (labelCentro) labelCentro.textContent = 'Edificio o dependencia municipal *';
         } else {
             if (filtro) filtro.style.display = 'block';
             if (grupoCentroNormal) grupoCentroNormal.style.display = 'none';
@@ -2069,7 +2068,7 @@
         });
 
         document.getElementById('entidad-session-banner').style.display = 'block';
-        const areaTexto = esMunicipal && !esAlcaldia && Array.isArray(sesionEntidad.areasAutorizadas)
+        const areaTexto = esMunicipal && Array.isArray(sesionEntidad.areasAutorizadas)
             ? ' — Área: ' + sesionEntidad.areasAutorizadas.join(', ')
             : '';
         document.getElementById('entidad-session-name').textContent = esColegiosGeneral
@@ -2084,18 +2083,10 @@
             actualizarSelectorAutorizado().then(() => {
                 const select = document.getElementById('centro-select-autorizado');
                 if (select) {
-                    if (esAlcaldia) {
-                        // Un único edificio fijo: sin selector operativo ni posibilidad de cambiarlo.
-                        select.disabled = true;
-                        select.value = sesionEntidad.edificioAlcaldia ? sesionEntidad.edificioAlcaldia.nombre : '';
-                        actualizarCentro();
-                        if (select.value && typeof cargarHistorialEntidad === 'function') cargarHistorialEntidad();
-                    } else {
-                        select.value = '';
-                        document.getElementById('historial-entidad-contenido').innerHTML = esColegiosGeneral
-                            ? '<div style="text-align:center; padding:18px; color:#777;">Seleccione un colegio para consultar su historial.</div>'
-                            : '<div style="text-align:center; padding:18px; color:#777;">Seleccione un edificio para consultar su historial.</div>';
-                    }
+                    select.value = '';
+                    document.getElementById('historial-entidad-contenido').innerHTML = esColegiosGeneral
+                        ? '<div style="text-align:center; padding:18px; color:#777;">Seleccione un colegio para consultar su historial.</div>'
+                        : '<div style="text-align:center; padding:18px; color:#777;">Seleccione un edificio para consultar su historial.</div>';
                 }
             });
         }
@@ -2120,10 +2111,8 @@
 
         let nombres = [];
         if (tipo === 'MUNICIPAL' && sesionEntidad && sesionEntidad.esPerfilAutorizadoMunicipal) {
-            label.textContent = sesionEntidad.esPerfilAlcaldia ? 'Edificio municipal asignado' : 'Edificio o dependencia municipal *';
-            const permitidos = sesionEntidad.esPerfilAlcaldia && sesionEntidad.edificioAlcaldia
-                ? [sesionEntidad.edificioAlcaldia]
-                : (Array.isArray(sesionEntidad.edificiosAutorizados) ? sesionEntidad.edificiosAutorizados : []);
+            label.textContent = 'Edificio o dependencia municipal *';
+            const permitidos = Array.isArray(sesionEntidad.edificiosAutorizados) ? sesionEntidad.edificiosAutorizados : [];
             edificiosMunicipales = permitidos.map(function(item) {
                 return {
                     Tipo: 'Edificio / dependencia municipal',
@@ -3213,11 +3202,12 @@
             </div>`;
     }
 
-    function renderizarTablaTecnico(datos) {
+    function renderizarTablaTecnico(datos, rechazadasCoincidentes = []) {
         const tbody = document.getElementById('tabla-tecnico-body');
         tbody.innerHTML = '';
+        rechazadasCoincidentes = Array.isArray(rechazadasCoincidentes) ? rechazadasCoincidentes : [];
 
-        if (!datos || datos.length === 0) {
+        if ((!datos || datos.length === 0) && rechazadasCoincidentes.length === 0) {
             tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#777;">No hay incidencias registradas.</td></tr>';
             return;
         }
@@ -3381,6 +3371,25 @@
             `;
             tbody.appendChild(tr);
         });
+
+        // Resultado de búsqueda para incidencias rechazadas: fila informativa,
+        // sin acciones operativas y sin reincorporarlas al listado de trabajo.
+        if (rechazadasCoincidentes.length) {
+            anadirCabeceraSeccion('⛔ INCIDENCIAS RECHAZADAS ENCONTRADAS', '#fff1f2', '#dc3545');
+            rechazadasCoincidentes.forEach(inc => {
+                const trRechazada = document.createElement('tr');
+                trRechazada.style.background = '#fffafa';
+                trRechazada.innerHTML = `
+                    <td><strong>${escaparHtml(inc.ref || '')}</strong><br><small style="color:#0d6efd;font-weight:bold;">PIN: ${escaparHtml(String(inc.pin || '—'))}</small></td>
+                    <td><strong>${escaparHtml(inc.colegio || 'Centro sin identificar')}</strong><br><small style="color:#666;">${escaparHtml(inc.direccion || '')}</small></td>
+                    <td><strong>${escaparHtml(inc.oficio || '—')}</strong><br><small>${escaparHtml(inc.tipo || '')}</small></td>
+                    <td>${escaparHtml(inc.responsable || '—')}</td>
+                    <td><span class="badge" style="background:#dc3545;color:white;">INCIDENCIA RECHAZADA</span><br><small style="color:#842029;">${escaparHtml(inc.motivoRechazoTecnico || 'No consta el motivo.')}</small></td>
+                    <td>—</td>
+                    <td style="text-align:center;color:#842029;font-weight:700;">⛔ Sin gestión operativa</td>`;
+                tbody.appendChild(trRechazada);
+            });
+        }
     }
 
 
@@ -3533,19 +3542,27 @@
         const estado = document.getElementById('filtro-tecnico-estado').value;
         const texto = document.getElementById('filtro-tecnico-texto').value.toLowerCase().trim();
 
+        const coincideTexto = inc => texto === '' ||
+            String(inc.colegio || '').toLowerCase().includes(texto) ||
+            String(inc.ref || '').toLowerCase().includes(texto) ||
+            (inc.pin && inc.pin.toString().includes(texto)) ||
+            String(inc.responsable || '').toLowerCase().includes(texto);
+
         const filtrados = todasLasIncidenciasTecnico.filter(inc => {
             const cumpleOficio = (oficio === 'TODOS' || inc.oficio === oficio);
             const cumpleEstado = (estado === 'TODOS' || inc.estado === estado);
-            const cumpleTexto = (texto === '' || 
-                                 inc.colegio.toLowerCase().includes(texto) || 
-                                 inc.ref.toLowerCase().includes(texto) ||
-                                 (inc.pin && inc.pin.toString().includes(texto)) ||
-                                 inc.responsable.toLowerCase().includes(texto));
-
-            return cumpleOficio && cumpleEstado && cumpleTexto;
+            return cumpleOficio && cumpleEstado && coincideTexto(inc);
         });
 
-        renderizarTablaTecnico(filtrados);
+        // Las rechazadas siguen fuera del listado operativo. Solo se incorporan
+        // al resultado cuando el usuario realiza una búsqueda, para localizarlas.
+        const rechazadasFiltradas = texto ? incidenciasRechazadasTecnico.filter(inc => {
+            const cumpleOficio = (oficio === 'TODOS' || inc.oficio === oficio);
+            const cumpleEstado = (estado === 'TODOS' || estado === 'Rechazada por técnico');
+            return cumpleOficio && cumpleEstado && coincideTexto(inc);
+        }) : [];
+
+        renderizarTablaTecnico(filtrados, rechazadasFiltradas);
     }
 
     async function cambiarPrioridadTecnico(ref, nuevaPrioridad) {
